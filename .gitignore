@@ -1,0 +1,26 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+dist/
+
+# Local uploads / temp
+uploads/
+tmp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
