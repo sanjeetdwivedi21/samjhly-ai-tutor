@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_session_id
@@ -8,13 +8,14 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.db.session import get_db
 from app.schemas.documents import DocumentListOut, DocumentOut, TextDocumentIn
-from app.services import documents
+from app.services import documents, embedding
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 
 @router.post("/upload", response_model=DocumentOut, status_code=201)
 def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     session_id: str = Depends(get_session_id),
     db: Session = Depends(get_db),
@@ -30,16 +31,21 @@ def upload_document(
             413, "file_too_large", f"The file is larger than the {get_settings().max_upload_mb} MB limit."
         )
 
-    return documents.create_pdf_document(db, session_id, file_name, data)
+    document = documents.create_pdf_document(db, session_id, file_name, data)
+    background_tasks.add_task(embedding.process_document, document.id)
+    return document
 
 
 @router.post("/text", response_model=DocumentOut, status_code=201)
 def create_text_document(
     payload: TextDocumentIn,
+    background_tasks: BackgroundTasks,
     session_id: str = Depends(get_session_id),
     db: Session = Depends(get_db),
 ):
-    return documents.create_text_document(db, session_id, payload.title, payload.text)
+    document = documents.create_text_document(db, session_id, payload.title, payload.text)
+    background_tasks.add_task(embedding.process_document, document.id)
+    return document
 
 
 @router.get("", response_model=DocumentListOut)
@@ -57,6 +63,18 @@ def get_document(
     db: Session = Depends(get_db),
 ):
     return documents.get_document(db, session_id, document_id)
+
+
+@router.post("/{document_id}/reprocess", response_model=DocumentOut, status_code=202)
+def reprocess_document(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    session_id: str = Depends(get_session_id),
+    db: Session = Depends(get_db),
+):
+    document = documents.reprocess_document(db, session_id, document_id)
+    background_tasks.add_task(embedding.process_document, document.id)
+    return document
 
 
 @router.delete("/{document_id}", status_code=204)

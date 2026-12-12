@@ -1,8 +1,9 @@
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -15,6 +16,11 @@ from app.services.ingestion.text_cleaning import plain_text_to_pages
 logger = logging.getLogger("samjhly")
 
 MAX_DOCUMENTS_PER_SESSION = 20
+STALE_AFTER = timedelta(minutes=10)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _ensure_capacity(db: Session, session_id: str) -> None:
@@ -54,7 +60,25 @@ def _remove_file_quietly(path: str) -> None:
         logger.warning("Could not remove orphaned file from storage")
 
 
+def _fail_if_stale(db: Session, document: Document) -> None:
+    """A document stuck in 'processing' (for example after a server restart) becomes 'failed',
+    so the user can retry instead of waiting forever."""
+    if document.status != "processing":
+        return
+    started = document.processing_started_at or document.created_at
+    if started is None or _utcnow() - started <= STALE_AFTER:
+        return
+    db.execute(
+        update(Document)
+        .where(Document.id == document.id, Document.status == "processing")
+        .values(status="failed", error_message="Processing took too long. Please try again.")
+    )
+    db.commit()
+    db.refresh(document)
+
+
 def create_pdf_document(db: Session, session_id: str, file_name: str, data: bytes) -> Document:
+    """Extract, chunk and store a PDF. Chunks are embedded afterwards in the background."""
     _ensure_capacity(db, session_id)
     if not data:
         raise AppError(400, "empty_file", "The uploaded file is empty.")
@@ -83,7 +107,8 @@ def create_pdf_document(db: Session, session_id: str, file_name: str, data: byte
         file_name=safe_name,
         file_type="pdf",
         storage_path=storage_path,
-        status="ready",
+        status="processing",
+        processing_started_at=_utcnow(),
         page_count=extraction.page_count,
         chunk_count=len(chunks),
     )
@@ -114,7 +139,8 @@ def create_text_document(db: Session, session_id: str, title: str, text: str) ->
         owner_session_id=session_id,
         title=title[:200],
         file_type="text",
-        status="ready",
+        status="processing",
+        processing_started_at=_utcnow(),
         chunk_count=len(chunks),
     )
     try:
@@ -136,7 +162,10 @@ def list_documents(db: Session, session_id: str) -> list[Document]:
         .where(Document.owner_session_id == session_id)
         .order_by(Document.created_at.desc())
     )
-    return list(db.scalars(statement))
+    documents = list(db.scalars(statement))
+    for document in documents:
+        _fail_if_stale(db, document)
+    return documents
 
 
 def get_document(db: Session, session_id: str, document_id: uuid.UUID) -> Document:
@@ -146,6 +175,22 @@ def get_document(db: Session, session_id: str, document_id: uuid.UUID) -> Docume
     )
     if document is None:
         raise AppError(404, "document_not_found", "Document not found.")
+    _fail_if_stale(db, document)
+    return document
+
+
+def reprocess_document(db: Session, session_id: str, document_id: uuid.UUID) -> Document:
+    """Put a failed document back to 'processing'. The caller starts the background task."""
+    document = get_document(db, session_id, document_id)
+    if document.status != "failed":
+        raise AppError(409, "not_failed", "Only documents that failed can be processed again.")
+    db.execute(
+        update(Document)
+        .where(Document.id == document.id, Document.status == "failed")
+        .values(status="processing", error_message=None, processing_started_at=_utcnow())
+    )
+    db.commit()
+    db.refresh(document)
     return document
 
 

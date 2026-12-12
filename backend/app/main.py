@@ -8,10 +8,13 @@ from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# These libraries log every HTTP request at INFO level, which is just noise here.
+for noisy_logger in ("httpx", "httpx2", "httpcore", "openai"):
+    logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name, version="0.2.0")
+app = FastAPI(title=settings.app_name, version="0.3.0")
 
 register_error_handlers(app)
 
