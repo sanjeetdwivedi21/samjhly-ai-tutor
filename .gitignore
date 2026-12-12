@@ -24,3 +24,5 @@ tmp/
 Thumbs.db
 *.log
 .vscode/
+
+sample-material/*.pdf

@@ -1,10 +1,9 @@
 ## State
-Phase 0 done. AI provider changed by user to NVIDIA API (not Gemini).
-Phase 1 Batch A delivered: .gitignore, backend/requirements.txt, backend/.env.example,
-app/core/config.py, app/api/routes/health.py, app/main.py. Folder tree and __init__.py files created.
-Run: cd D:\SAMJHLY\backend; .\.venv\Scripts\Activate.ps1; uvicorn app.main:app --reload --port 8000
-Verification of /health by user: PENDING.
-
+Batch 2B delivered, then fixed after real-PDF preview (28-page Wikipedia "Photosynthesis" PDF in sample-material/,
+which is NOT committed: .gitignore has sample-material/*.pdf).
+Fix: pdf_extractor.py rewritten (blocks order + margin reordering), text_cleaning._signature and
+strip_repeated_page_furniture updated (3 edge lines, whitespace-normalized), 2 new tests (expect 20 passed).
+Results of pytest and the re-run preview: PENDING.
+Keep one PDF unseen for judge test 3.
 ## Next step
-Phase 1 Batch B: backend/scripts/check_nvidia.py (verify NVIDIA key, chat + embedding dimension),
-then frontend Vite + React + TS + Tailwind setup, landing skeleton, git first commit.
+Batch 2C once the preview is clean.

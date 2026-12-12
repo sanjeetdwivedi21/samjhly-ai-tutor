@@ -5,3 +5,8 @@ python-multipart
 httpx
 pytest
 openai
+sqlalchemy
+psycopg[binary]
+pgvector
+supabase
+pymupdf<2
