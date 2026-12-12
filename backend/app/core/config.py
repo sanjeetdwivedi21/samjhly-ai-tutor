@@ -13,9 +13,12 @@ class Settings(BaseSettings):
 
     nvidia_api_key: str = ""
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
-    nvidia_llm_model: str = "meta/llama-3.3-70b-instruct"
-    nvidia_embed_model: str = "nvidia/llama-3.2-nv-embedqa-1b-v2"
+    nvidia_llm_model: str = "nvidia/nemotron-3.5-bolt-e4b"
+    nvidia_embed_model: str = "nvidia/nemotron-3.5-embed-1b"
     embed_dim: int = 1024
+    # PROVISIONAL values. They are replaced after running scripts/calibrate_threshold.py.
+    similarity_strong: float = 0.40
+    similarity_weak: float = 0.27
 
     database_url: str = ""
     supabase_url: str = ""
