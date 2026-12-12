@@ -1,12 +1,19 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health
+from app.api.routes import documents, health
 from app.core.config import get_settings
+from app.core.errors import register_error_handlers
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+app = FastAPI(title=settings.app_name, version="0.2.0")
+
+register_error_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,
@@ -17,3 +24,4 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(documents.router)
