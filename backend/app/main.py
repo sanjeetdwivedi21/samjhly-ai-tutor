@@ -1,11 +1,13 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.routes import documents, health
+from app.api.routes import ask, documents, health, topics
 from app.core.config import get_settings
-from app.core.errors import register_error_handlers
+from app.core.errors import error_response, register_error_handlers
+from app.services.ai.base import AIProviderError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # These libraries log every HTTP request at INFO level, which is just noise here.
@@ -14,9 +16,22 @@ for noisy_logger in ("httpx", "httpx2", "httpcore", "openai"):
 
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name, version="0.3.0")
+app = FastAPI(title=settings.app_name, version="0.4.0")
 
 register_error_handlers(app)
+
+AI_ERROR_STATUS = {
+    "ai_rate_limited": 429,
+    "ai_auth_error": 503,
+    "ai_model_unavailable": 503,
+    "ai_not_configured": 503,
+}
+
+
+@app.exception_handler(AIProviderError)
+async def handle_ai_error(_request: Request, error: AIProviderError) -> JSONResponse:
+    return error_response(AI_ERROR_STATUS.get(error.code, 502), error.code, error.message)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,3 +43,5 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(documents.router)
+app.include_router(topics.router)
+app.include_router(ask.router)

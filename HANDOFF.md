@@ -1,11 +1,10 @@
-## State
-3A (NVIDIA embedding provider), 3B (background embedding, processing/failed/reprocess, stale handling), 3C (retrieval, coverage,
-calibration) delivered; user will verify them together. New in 3C: app/services/retrieval.py, tests/test_retrieval.py (7 tests),
-scripts/check_retrieval.py (fake vectors, free), scripts/calibrate_threshold.py (real NVIDIA, --keep / --reuse SESSION:DOC),
-config.py (+similarity_strong 0.40, similarity_weak 0.25, provisional), .env.example (+SIMILARITY_STRONG/WEAK).
-Expected: pytest 38 passed.
-## Next step
-Read the calibration output (per-question scores, summary, false rejects/accepts, suggestion). Decide thresholds (maybe separate
-Hindi handling or an LLM relevance gate), set them in config defaults and backend/.env. Then 3D: services/ai chat completion
-(JSON mode, retries, Pydantic validation), topic extraction from chunks with source_chunk_ids stored in topics table,
-GET /api/documents/{id}/topics, POST /api/ask returning coverage + evidence chunks. Chat model: nvidia/nemotron-3.5-bolt-e4b.
+## Status
+Stage 2 (3D/3E): smoke_ask all checks OK (7 topics without the caption topic, covered answers with verified quotes, 3 out-of-scope
+refusals, injection ignored). pytest 63 passed + 1 failed (clean_answer left "light.," for "S1, S2"); check_chat failed once with
+ai_bad_output (model flakiness: same prompt worked in smoke_ask).
+Fix: ai/structured.py (3 attempts, strict=False JSON, trailing-comma fallback, safe warning log with error kind and position, repair
+message tells the model how to fix it), ask.py (id groups like "S1, S2" removed together, answer always ends with sentence punctuation,
+prompt: single quotes inside the answer), tests (+4; expect 68).
+Answer quality notes: English answer quotes are real but can support only part of the answer; Hindi answers can lack punctuation
+(model limit). Compare a larger chat model in Phase 8 via debug_chat/check_chat --model.
+Next: commit, then Stage 3 (Phase 4).

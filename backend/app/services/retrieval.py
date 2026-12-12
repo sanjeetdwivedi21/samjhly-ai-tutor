@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.models.tables import DocumentChunk
+from app.models.tables import Document, DocumentChunk
 from app.services import documents
 from app.services.ai.base import EmbeddingProvider
 from app.services.ai.nvidia_provider import get_ai_provider
@@ -43,29 +43,9 @@ def get_thresholds() -> tuple[float, float]:
     return strong, weak
 
 
-def retrieve(
-    db: Session,
-    session_id: str,
-    document_id: UUID,
-    query: str,
-    top_k: int = DEFAULT_TOP_K,
-    provider: EmbeddingProvider | None = None,
-) -> list[RetrievedChunk]:
-    """Chunks of one document that are closest in meaning to the query, best first.
-
-    Only documents owned by this session are searched, and only chunks that already
-    have an embedding. The document must be ready.
-    """
-    query = query.strip()
-    if not query:
-        raise AppError(422, "empty_query", "The question is empty.")
+def search_by_vector(db: Session, document_id: UUID, vector: list[float], top_k: int) -> list[RetrievedChunk]:
+    """Nearest chunks of one document. Skips chunks without an embedding. No ownership check here."""
     top_k = max(1, min(top_k, MAX_TOP_K))
-
-    document = documents.get_document(db, session_id, document_id)  # 404 when not owned
-    if document.status != "ready":
-        raise AppError(409, "document_not_ready", "This document is still being processed or failed to process.")
-
-    vector = (provider or get_ai_provider()).embed_query(query[:MAX_QUERY_CHARS])
     distance = DocumentChunk.embedding.cosine_distance(vector)
     rows = db.execute(
         select(
@@ -75,11 +55,10 @@ def retrieve(
             DocumentChunk.chunk_text,
             (1 - distance).label("score"),
         )
-        .where(DocumentChunk.document_id == document.id, DocumentChunk.embedding.is_not(None))
+        .where(DocumentChunk.document_id == document_id, DocumentChunk.embedding.is_not(None))
         .order_by(distance)
         .limit(top_k)
     ).all()
-
     return [
         RetrievedChunk(
             chunk_id=row.id,
@@ -90,6 +69,42 @@ def retrieve(
         )
         for row in rows
     ]
+
+
+def retrieve_for_document(
+    db: Session,
+    document: Document,
+    query: str,
+    top_k: int = DEFAULT_TOP_K,
+    provider: EmbeddingProvider | None = None,
+) -> list[RetrievedChunk]:
+    """Search a document the caller has already loaded and checked for ownership."""
+    query = query.strip()
+    if not query:
+        raise AppError(422, "empty_query", "The question is empty.")
+    if document.status != "ready":
+        raise AppError(409, "document_not_ready", "This document is still being processed or failed to process.")
+    vector = (provider or get_ai_provider()).embed_query(query[:MAX_QUERY_CHARS])
+    return search_by_vector(db, document.id, vector, top_k)
+
+
+def retrieve(
+    db: Session,
+    session_id: str,
+    document_id: UUID,
+    query: str,
+    top_k: int = DEFAULT_TOP_K,
+    provider: EmbeddingProvider | None = None,
+) -> list[RetrievedChunk]:
+    """Chunks of one document closest in meaning to the query, best first.
+
+    Only documents owned by this session are searched (404 otherwise), only chunks that
+    already have an embedding, and the document must be ready.
+    """
+    if not query.strip():
+        raise AppError(422, "empty_query", "The question is empty.")
+    document = documents.get_document(db, session_id, document_id)
+    return retrieve_for_document(db, document, query, top_k, provider)
 
 
 def assess_coverage(hits: list[RetrievedChunk], strong: float, weak: float) -> Coverage:

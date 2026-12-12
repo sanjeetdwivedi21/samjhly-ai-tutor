@@ -42,6 +42,7 @@ def fake_settings(monkeypatch):
         nvidia_api_key="test-key",
         nvidia_base_url="http://localhost",
         nvidia_embed_model="test-embed",
+        nvidia_llm_model="test-chat",
         embed_dim=DIM,
     )
     monkeypatch.setattr(nvidia_provider, "get_settings", lambda: settings)

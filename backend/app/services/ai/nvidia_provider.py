@@ -7,7 +7,7 @@ from typing import TypeVar
 from openai import APIConnectionError, OpenAI
 
 from app.core.config import get_settings
-from app.services.ai.base import AIProviderError, EmbeddingProvider
+from app.services.ai.base import AIProviderError, ChatProvider, EmbeddingProvider
 
 logger = logging.getLogger("samjhly")
 
@@ -45,7 +45,7 @@ def _to_provider_error(error: Exception) -> AIProviderError:
     return AIProviderError("ai_unavailable", "The AI service is not responding. Please try again.")
 
 
-class NvidiaProvider(EmbeddingProvider):
+class NvidiaProvider(EmbeddingProvider, ChatProvider):
     def __init__(self, client: OpenAI | None = None, sleep: Callable[[float], None] = time.sleep):
         settings = get_settings()
         if client is None:
@@ -55,12 +55,13 @@ class NvidiaProvider(EmbeddingProvider):
             client = OpenAI(
                 base_url=settings.nvidia_base_url,
                 api_key=settings.nvidia_api_key,
-                timeout=60,
+                timeout=90,
                 max_retries=0,
             )
         self._client = client
         self._sleep = sleep
-        self._model = settings.nvidia_embed_model
+        self._embed_model = settings.nvidia_embed_model
+        self._chat_model = settings.nvidia_llm_model
         self.dimension = settings.embed_dim
 
     def _with_retry(self, call: Callable[[], T]) -> T:
@@ -89,10 +90,12 @@ class NvidiaProvider(EmbeddingProvider):
         logger.error("AI call failed for good (status=%s)", getattr(last_error, "status_code", None))
         raise _to_provider_error(last_error) from last_error
 
+    # ---------- embeddings ----------
+
     def _embed(self, texts: list[str], input_type: str) -> list[list[float]]:
         def call() -> list[list[float]]:
             response = self._client.embeddings.create(
-                model=self._model,
+                model=self._embed_model,
                 input=texts,
                 extra_body={"input_type": input_type, "truncate": "END", "dimensions": self.dimension},
             )
@@ -116,7 +119,32 @@ class NvidiaProvider(EmbeddingProvider):
     def embed_query(self, text: str) -> list[float]:
         return self._embed([text[:MAX_INPUT_CHARS]], "query")[0]
 
+    # ---------- chat ----------
+
+    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
+        def call() -> str:
+            response = self._client.chat.completions.create(
+                model=self._chat_model,
+                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                temperature=0,
+                max_tokens=max_tokens,
+            )
+            content = response.choices[0].message.content
+            if not content or not content.strip():
+                raise AIProviderError("ai_bad_response", "The AI service returned an empty reply.")
+            return content
+
+        return self._with_retry(call)
+
 
 @lru_cache
-def get_ai_provider() -> EmbeddingProvider:
+def _provider() -> NvidiaProvider:
     return NvidiaProvider()
+
+
+def get_ai_provider() -> EmbeddingProvider:
+    return _provider()
+
+
+def get_chat_provider() -> ChatProvider:
+    return _provider()

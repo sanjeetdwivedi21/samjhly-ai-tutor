@@ -22,3 +22,11 @@ class EmbeddingProvider(ABC):
     @abstractmethod
     def embed_query(self, text: str) -> list[float]:
         """Embed a search query or a student's question."""
+
+
+class ChatProvider(ABC):
+    """A language model that answers one prompt with text."""
+
+    @abstractmethod
+    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
+        """Return the model's reply as plain text."""
