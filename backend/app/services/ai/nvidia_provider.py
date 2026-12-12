@@ -1,0 +1,122 @@
+import logging
+import time
+from collections.abc import Callable
+from functools import lru_cache
+from typing import TypeVar
+
+from openai import APIConnectionError, OpenAI
+
+from app.core.config import get_settings
+from app.services.ai.base import AIProviderError, EmbeddingProvider
+
+logger = logging.getLogger("samjhly")
+
+T = TypeVar("T")
+
+RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504}
+MAX_ATTEMPTS = 4
+BASE_DELAY_SECONDS = 2.0
+MAX_RETRY_AFTER_SECONDS = 30.0
+EMBED_BATCH_SIZE = 16
+MAX_INPUT_CHARS = 4000  # chunks are about 1000 characters; this only guards against accidents
+
+
+def _retry_delay(error: Exception, attempt: int) -> float:
+    delay = BASE_DELAY_SECONDS * 2 ** (attempt - 1)
+    headers = getattr(getattr(error, "response", None), "headers", None)
+    if headers:
+        try:
+            delay = max(delay, min(float(headers.get("retry-after", 0)), MAX_RETRY_AFTER_SECONDS))
+        except (TypeError, ValueError):
+            pass
+    return delay
+
+
+def _to_provider_error(error: Exception) -> AIProviderError:
+    status = getattr(error, "status_code", None)
+    if status in (401, 403):
+        return AIProviderError(
+            "ai_auth_error", "The AI service rejected our credentials, or the free credits are used up."
+        )
+    if status in (404, 410):
+        return AIProviderError("ai_model_unavailable", "The configured AI model is no longer available.")
+    if status == 429:
+        return AIProviderError("ai_rate_limited", "The AI service is busy right now. Please try again in a minute.")
+    return AIProviderError("ai_unavailable", "The AI service is not responding. Please try again.")
+
+
+class NvidiaProvider(EmbeddingProvider):
+    def __init__(self, client: OpenAI | None = None, sleep: Callable[[float], None] = time.sleep):
+        settings = get_settings()
+        if client is None:
+            if not settings.nvidia_api_key:
+                raise AIProviderError("ai_not_configured", "The AI service is not configured.")
+            # max_retries=0: we do our own retrying below, so attempts are counted in one place
+            client = OpenAI(
+                base_url=settings.nvidia_base_url,
+                api_key=settings.nvidia_api_key,
+                timeout=60,
+                max_retries=0,
+            )
+        self._client = client
+        self._sleep = sleep
+        self._model = settings.nvidia_embed_model
+        self.dimension = settings.embed_dim
+
+    def _with_retry(self, call: Callable[[], T]) -> T:
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                return call()
+            except Exception as error:  # noqa: BLE001 - classified right below
+                status = getattr(error, "status_code", None)
+                if status is None and not isinstance(error, APIConnectionError):
+                    raise  # a bug in our own code, not a problem with the AI service
+                last_error = error
+                retryable = status is None or status in RETRYABLE_STATUS
+                if not retryable or attempt == MAX_ATTEMPTS:
+                    break
+                delay = _retry_delay(error, attempt)
+                logger.warning(
+                    "AI call failed (status=%s). Retry %s of %s in %.0fs",
+                    status,
+                    attempt,
+                    MAX_ATTEMPTS - 1,
+                    delay,
+                )
+                self._sleep(delay)
+        assert last_error is not None
+        logger.error("AI call failed for good (status=%s)", getattr(last_error, "status_code", None))
+        raise _to_provider_error(last_error) from last_error
+
+    def _embed(self, texts: list[str], input_type: str) -> list[list[float]]:
+        def call() -> list[list[float]]:
+            response = self._client.embeddings.create(
+                model=self._model,
+                input=texts,
+                extra_body={"input_type": input_type, "truncate": "END", "dimensions": self.dimension},
+            )
+            ordered = sorted(response.data, key=lambda item: getattr(item, "index", 0))
+            return [item.embedding for item in ordered]
+
+        vectors = self._with_retry(call)
+        if len(vectors) != len(texts):
+            raise AIProviderError("ai_bad_response", "The AI service returned an unexpected response.")
+        if any(len(vector) != self.dimension for vector in vectors):
+            raise AIProviderError("ai_bad_response", "The AI service returned vectors of an unexpected size.")
+        return vectors
+
+    def embed_passages(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), EMBED_BATCH_SIZE):
+            batch = [text[:MAX_INPUT_CHARS] for text in texts[start : start + EMBED_BATCH_SIZE]]
+            vectors.extend(self._embed(batch, "passage"))
+        return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed([text[:MAX_INPUT_CHARS]], "query")[0]
+
+
+@lru_cache
+def get_ai_provider() -> EmbeddingProvider:
+    return NvidiaProvider()

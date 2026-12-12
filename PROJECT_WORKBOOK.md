@@ -1,18 +1,12 @@
-## Technical decisions (UPDATE to PDF extraction)
-- PDF text is read via page.get_text("blocks") in the PDF's stored order (NOT sort=True, which interleaved two-column pages).
-  Each block's lines are joined into a paragraph; bullets and line-end hyphens keep a newline for clean_text.
-- Blocks whose center is in the top/bottom 8% of the page are moved to the page edges; repeated-furniture removal
-  now checks the first/last 3 lines and normalizes all whitespace (browser dates contain special spaces).
-- Known limitation: PDFs whose internal block order differs from visual reading order may read out of sequence.
-- Found by running scripts.preview_pdf on a 28-page Wikipedia PDF: column interleaving and a leaked browser header.
-
-## API conventions (ADD)
-- Error format everywhere: {"error": {"code", "message", "details"?}}. 422 details list only field names and messages.
-- Unhandled exceptions are logged server-side and return a generic 500 (no stack trace to the client).
-- X-Session-Id header (valid UUID) required on /api/* routes. Dependency: app/api/deps.py get_session_id.
-- Storage path: "<session_id>/<document_id>.pdf". User file names are never used in paths (no path traversal).
-- DocumentOut hides owner_session_id and storage_path.
+## AI provider module (ADD)
+app/services/ai/base.py: AIProviderError(code, message), EmbeddingProvider (embed_passages, embed_query, dimension).
+app/services/ai/nvidia_provider.py: NvidiaProvider via OpenAI SDK, get_ai_provider() cached.
+- Embeddings: batches of 16, extra_body input_type=passage|query, truncate=END, dimensions=EMBED_DIM.
+- Retry (own logic, SDK max_retries=0): 408/409/429/5xx and connection errors, 4 attempts, delays 2/4/8s (honors Retry-After, max 30s).
+  401/403, 404/410 fail immediately. Errors without status code that are not connection errors are re-raised (bugs are not hidden).
+- Error codes: ai_not_configured, ai_auth_error, ai_model_unavailable, ai_rate_limited, ai_unavailable, ai_bad_response.
+- Response vectors are validated for count and dimension.
 
 ## Status
-Phase 2 Batch 2C delivered: errors.py, deps.py, schemas/documents.py, services/storage.py, scripts/check_storage.py.
-Awaiting check_storage result. Next: Batch 2D (document service, routes, main.py wiring, API smoke script).
+Phase 3 Batch 3A delivered, awaiting pytest (31 expected) and scripts.check_provider results.
+Next: 3B (embed chunks after upload: status processing -> ready/failed, background processing, reprocess endpoint, retrieval + threshold calibration).

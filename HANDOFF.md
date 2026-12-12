@@ -1,11 +1,10 @@
 ## State
-Phase 2 code complete: services/documents.py, api/routes/documents.py, main.py (error handlers + routers),
-scripts/smoke_documents.py. Earlier batches: DB schema (001_schema.sql), ORM models, storage service, errors.py, deps.py,
-ingestion logic (20 unit tests pass). Bucket "documents": private, application/pdf only, 20 MB.
-Run API: cd backend; uvicorn app.main:app --reload --port 8000 ; Swagger at /docs (needs X-Session-Id UUID header).
-Verification: smoke_documents result PENDING.
+Phase 2 complete and verified. Phase 3 Batch 3A delivered: app/services/ai/{__init__,base,nvidia_provider}.py,
+tests/test_nvidia_provider.py (11 tests, offline fake client), scripts/check_provider.py (real API, ~25 embeddings).
+Results of pytest and check_provider: PENDING.
 ## Next step
-Phase 3: services/ai/{base,nvidia_provider}.py (OpenAI SDK; embeddings need input_type passage/query for nemotron-3.5-embed-1b,
-dimensions=1024), batch embedding of chunks during upload (status processing -> ready/failed), retrieval service (pgvector
-cosine), threshold calibration (smoke test: English 0.56, Hindi 0.427, unrelated 0.03), topic extraction, coverage states
-(covered/partial/not_covered/insufficient_evidence), /api/ask. Mind NVIDIA free tier ~40 RPM: batch inputs, add retry/backoff.
+Batch 3B plan: documents are created with status "processing" and a FastAPI BackgroundTask embeds chunks
+(services/embedding.py, own DB session, only chunks with embedding NULL so it is resumable), then sets ready/failed
+with a safe error_message. POST /api/documents/{id}/reprocess for failed docs. Stale "processing" (>10 min) is shown as failed.
+smoke_documents.py must patch embedding.get_ai_provider with a fake provider (no credits) and poll until ready.
+Quiet the httpx INFO logs in main.py. Then retrieval (pgvector cosine) and threshold calibration on the real PDF.
