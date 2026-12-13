@@ -26,7 +26,12 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
 
-    allow_origin_regex=r"https://samjhly-ai-tutor-[a-zA-Z0-9-]+-sanjeet-portfolio\.vercel\.app",
+    # Allows production and preview deployments of this Vercel project
+    allow_origin_regex=(
+        r"https://samjhly-ai-tutor"
+        r"(?:-[a-zA-Z0-9-]+)?"
+        r"\.vercel\.app"
+    ),
 
     allow_credentials=False,
     allow_methods=["*"],
