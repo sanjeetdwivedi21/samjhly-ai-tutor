@@ -13,8 +13,10 @@ class FakeChat(ChatProvider):
     def __init__(self, replies):
         self.replies = list(replies)
         self.prompts: list[str] = []
+        self.systems: list[str] = []
 
     def complete(self, system, user, max_tokens=1500):
+        self.systems.append(system)
         self.prompts.append(user)
         return self.replies.pop(0)
 
@@ -55,6 +57,15 @@ def test_extract_json_accepts_a_trailing_comma():
     assert extract_json('{"a": [1, 2,], "b": 3,}') == {"a": [1, 2], "b": 3}
 
 
+def test_extract_json_repairs_unescaped_quotes_inside_strings():
+    raw = '{"answer": "He said "hello" to them", "n": 1}'
+    assert extract_json(raw) == {"answer": 'He said "hello" to them', "n": 1}
+
+
+def test_extract_json_keeps_valid_escaped_quotes():
+    assert extract_json('{"a": "say \\"hi\\" now"}') == {"a": 'say "hi" now'}
+
+
 # ---------- structured generation ----------
 
 
@@ -81,6 +92,13 @@ def test_three_invalid_replies_give_a_safe_error():
     assert len(chat.prompts) == 3
 
 
+def test_generate_structured_asks_for_json_safe_strings():
+    chat = FakeChat(['{"answerable": false}'])
+    generate_structured(chat, LlmAnswer, "base system", "user")
+    assert chat.systems[0].startswith("base system")
+    assert "single quotes" in chat.systems[0]
+
+
 # ---------- quote verification ----------
 
 
@@ -105,6 +123,11 @@ def test_quote_with_changed_word_is_rejected():
     assert not quote_is_supported("Chlorophyll absorbs green and blue light", CHLOROPHYLL)
 
 
+def test_quote_with_single_quotes_matches_a_double_quoted_source():
+    source = 'He said "yes" to the plan and left quickly.'
+    assert quote_is_supported("He said 'yes' to the plan and left quickly", source)
+
+
 # ---------- source block ----------
 
 
@@ -122,6 +145,14 @@ def test_source_block_exposes_no_database_ids():
     item = chunk("Some text.")
     block, _ = build_source_block([item])
     assert str(item.chunk_id) not in block
+
+
+def test_source_block_replaces_double_quotes_with_single_quotes_but_keeps_the_original_chunk():
+    item = chunk('He said "yes" and \u201cno\u201d.')
+    block, mapping = build_source_block([item])
+    assert "'yes'" in block and "'no'" in block
+    assert '"yes"' not in block
+    assert mapping["S1"].text == 'He said "yes" and \u201cno\u201d.'
 
 
 # ---------- verified citations ----------
