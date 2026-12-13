@@ -35,7 +35,10 @@ def upload_pdf(path: str, data: bytes) -> None:
         _bucket().upload(path=path, file=data, file_options={"content-type": "application/pdf"})
     except Exception as error:  # noqa: BLE001 - supabase raises several error types
         logger.error("Storage upload failed: %s: %s", type(error).__name__, str(error)[:300])
-        raise StorageError("The file could not be saved to storage.") from error
+        # TEMPORARY DEBUG: shows the real reason in the browser. Remove the detail after the storage problem is fixed.
+        raise StorageError(
+            f"The file could not be saved to storage. [debug: {type(error).__name__}: {str(error)[:200]}]"
+        ) from error
 
 
 def delete_file(path: str) -> None:
