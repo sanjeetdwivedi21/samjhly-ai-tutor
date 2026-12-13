@@ -1,6 +1,17 @@
+
 import { useEffect, useState } from "react";
-import { FileSearch, Languages, PenLine, Quote, Target, Upload } from "lucide-react";
+import {
+  FileSearch,
+  Languages,
+  PenLine,
+  Quote,
+  Target,
+  Upload,
+  ArrowRight,
+  LayoutDashboard,
+} from "lucide-react";
 import { getHealth } from "../api/client";
+import { Link } from "react-router-dom";
 
 type BackendStatus = "checking" | "online" | "offline";
 
@@ -54,13 +65,24 @@ export default function LandingPage() {
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-navy-900/10">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <span className="text-xl font-bold tracking-wide text-navy-900">
+          <Link to="/" className="text-xl font-bold tracking-wide text-navy-900">
             SAMJH<span className="text-saffron">LY</span>
-          </span>
-          <span className="flex items-center gap-2 text-sm text-muted">
-            <span className={`inline-block h-2.5 w-2.5 rounded-full ${dotColor}`} />
-            {statusLabel}
-          </span>
+          </Link>
+
+          <div className="flex items-center gap-4">
+            <Link
+              to="/dashboard"
+              className="hidden sm:inline-flex items-center gap-2 text-sm font-semibold text-navy-900 hover:text-saffron-dark"
+            >
+              <LayoutDashboard size={17} />
+              Dashboard
+            </Link>
+
+            <span className="flex items-center gap-2 text-sm text-muted">
+              <span className={`inline-block h-2.5 w-2.5 rounded-full ${dotColor}`} />
+              {statusLabel}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -69,29 +91,55 @@ export default function LandingPage() {
           <p className="mb-3 text-sm font-semibold uppercase tracking-widest text-saffron-dark">
             Your personal AI study tutor
           </p>
+
           <h1 className="max-w-3xl text-4xl font-bold leading-tight text-navy-900 sm:text-6xl">
             Don&rsquo;t just read. Understand.
           </h1>
+
           <p className="mt-5 max-w-2xl text-lg text-muted">
             Turn your study material into a personal tutor that tests what you truly understand.
           </p>
+
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-6 py-3 font-semibold text-ivory transition hover:bg-navy-700"
+            >
+              Get Started
+              <ArrowRight size={18} />
+            </Link>
+
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 rounded-lg border border-navy-900 px-6 py-3 font-semibold text-navy-900 transition hover:bg-surface"
+            >
+              <Upload size={18} />
+              Upload Your Material
+            </Link>
+          </div>
+
           <a
             href="#how-it-works"
-            className="mt-8 inline-block rounded-lg bg-navy-900 px-6 py-3 font-semibold text-ivory transition hover:bg-navy-700"
+            className="mt-5 inline-block text-sm font-semibold text-saffron-dark hover:underline"
           >
-            See how it works
+            See how it works ↓
           </a>
         </section>
 
         <section id="how-it-works" className="bg-surface">
           <div className="mx-auto max-w-5xl px-5 py-14">
-            <h2 className="mb-8 text-2xl font-bold text-navy-900">How it works</h2>
+            <h2 className="mb-8 text-2xl font-bold text-navy-900">
+              How it works
+            </h2>
+
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {steps.map(({ icon: Icon, title, text }, index) => (
                 <div key={title} className="rounded-lg bg-ivory p-5">
                   <div className="mb-3 flex items-center gap-2 text-saffron-dark">
                     <Icon size={20} />
-                    <span className="text-sm font-semibold">Step {index + 1}</span>
+                    <span className="text-sm font-semibold">
+                      Step {index + 1}
+                    </span>
                   </div>
                   <h3 className="mb-1 font-semibold text-navy-900">{title}</h3>
                   <p className="text-sm text-muted">{text}</p>
@@ -102,7 +150,10 @@ export default function LandingPage() {
         </section>
 
         <section className="mx-auto max-w-5xl px-5 py-14">
-          <h2 className="mb-8 text-2xl font-bold text-navy-900">Built to check real understanding</h2>
+          <h2 className="mb-8 text-2xl font-bold text-navy-900">
+            Built to check real understanding
+          </h2>
+
           <div className="grid gap-5 sm:grid-cols-3">
             {features.map(({ icon: Icon, title, text }) => (
               <div key={title} className="border-l-4 border-saffron pl-4">
