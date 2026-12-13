@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "SAMJHLY API"
     environment: str = "development"
-    allowed_origins: str = "http://localhost:5173"
+    allowed_origins: str =  "http://localhost:5173,https://samjhly-ai-tutor.vercel.app"
     max_upload_mb: int = 20
 
     # Which service answers chat prompts: "nvidia" or "gemini". Embeddings always use NVIDIA.
