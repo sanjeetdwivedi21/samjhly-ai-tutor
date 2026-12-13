@@ -1,27 +1,16 @@
-# SAMJHLY Evaluation
+## Near-miss questions (scripts/probe_questions.py and run_ask_cases.py, 2026-12-13)
 
-Only results that were actually run are listed here.
+Same-subject questions that the photosynthesis PDF does not really explain. "Topic words" counts come from a regex over stored chunks.
 
-## Similarity threshold calibration (2026-12-12)
+| Question | Similarity | Gate status | Topic words in PDF | Final /api/ask status |
+|----------|-----------|-------------|--------------------|------------------------|
+| Cellular respiration produces ATP in mitochondria? | 0.427 | covered | "respiration" in 13 chunks; "mitochondri" not found | not_covered |
+| What is the Krebs cycle? | 0.341 | partial | 1 chunk (page 2, "reverse Krebs cycle", passing mention) | not_covered |
+| How do plant roots absorb water and minerals? | 0.276 | partial | 0 chunks | not_covered |
+| What is the structure of DNA? | 0.264 | not_covered | 2 chunks ("plastidial DNA" in a figure legend) | not_covered |
+| Mitosis vs meiosis? | 0.248 | not_covered | 0 chunks | not_covered |
+| Photosynthesis and climate change? | 0.495 | covered | 2 chunks (page 15: "radiation climate", not climate change); page 27 not read | not_covered |
 
-Document: 28-page English Wikipedia article on photosynthesis (134 chunks).
-Embedding model: nvidia/nemotron-3.5-embed-1b (1024 dimensions). 35 questions, top-1 cosine similarity.
-
-| Group | Questions | Min | Median | Max |
-|---|---|---|---|---|
-| English, covered | 10 | 0.452 | 0.524 | 0.626 |
-| Hindi, covered | 6 | 0.381 | 0.429 | 0.544 |
-| Unrelated English | 10 | 0.084 | 0.152 | 0.193 |
-| Adjacent topics, not in document | 5 | 0.141 | 0.155 | 0.191 |
-| Unrelated Hindi | 4 | 0.096 | 0.129 | 0.146 |
-
-Highest uncovered score (0.193) is below the lowest covered score (0.381).
-Chosen thresholds: weak = 0.27, strong = 0.40.
-Result with the earlier provisional thresholds (0.25 / 0.40): 0 of 16 covered questions rejected, 0 of 19 uncovered questions let through.
-
-Limits: one document and a small question set. The thresholds must be re-checked on other documents, including a Hindi document.
-The similarity gate is only the first check; a second check by the language model decides whether the retrieved text really answers the question.
-
-## Other tests
-
-Not run yet: judge tests 1-8 (see the project plan).
+Finding: the similarity score alone cannot separate these (0.248 to 0.495 overlaps covered questions at 0.381 to 0.626).
+All six final answers were "not covered"; whether a second AI check produced that is not yet confirmed (ask.py not yet reviewed).
+Thresholds left at 0.40 / 0.27.

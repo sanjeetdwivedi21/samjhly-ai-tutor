@@ -10,7 +10,7 @@ from app.services import documents, retrieval
 from app.services.ai.base import ChatProvider, EmbeddingProvider
 from app.services.ai.nvidia_provider import get_chat_provider
 from app.services.ai.structured import generate_structured
-from app.services.grounding import build_source_block, normalize, quote_is_supported
+from app.services.grounding import build_source_block, find_support, normalize, quote_is_supported
 from app.services.retrieval import RetrievedChunk
 
 logger = logging.getLogger("samjhly")
@@ -133,14 +133,20 @@ def clean_answer(answer: str, mapping: dict[str, RetrievedChunk], language: str 
 def verified_citations(
     quotes: list[LlmQuote], mapping: dict[str, RetrievedChunk], document_title: str
 ) -> list[CitationOut]:
-    """Keep only quotes that really appear in the source they name. Page numbers come from the database."""
+    """Keep only quotes that are supported by a retrieved source.
+
+    find_support tries the named source first, then the others, and falls back to the real sentence the quote
+    clearly paraphrases. The text shown is always real source text. Page numbers come from the database.
+    """
     citations: list[CitationOut] = []
     seen: set[tuple[str, str]] = set()
     for item in quotes:
-        chunk = mapping.get(item.source.strip().upper())
-        if chunk is None or not quote_is_supported(item.quote, chunk.text):
+        found = find_support(item.source, item.quote, mapping)
+        if found is None:
+            logger.info("Ask quote rejected: no retrieved source supports it (%s words)", len(item.quote.split()))
             continue
-        key = (str(chunk.chunk_id), item.quote.strip())
+        chunk, shown_quote = found
+        key = (str(chunk.chunk_id), shown_quote)
         if key in seen:
             continue
         seen.add(key)
@@ -148,7 +154,7 @@ def verified_citations(
             CitationOut(
                 chunk_id=chunk.chunk_id,
                 page_number=chunk.page_number,
-                quote=item.quote.strip(),
+                quote=shown_quote,
                 document_title=document_title,
             )
         )
@@ -172,6 +178,7 @@ def answer_from_chunks(
         chat, LlmAnswer, system, f"Sources:\n{source_block}\n\nQuestion: {question}", max_tokens=1200
     )
 
+    logger.info("Ask LLM result: answerable=%s quotes=%s top_score=%s", llm.answerable, len(llm.quotes), score)
     answer = clean_answer(llm.answer, mapping, language) if llm.answer.strip() else ""
     if not llm.answerable or not answer:
         return AskOut(status="not_covered", message=NOT_COVERED_MESSAGE, language=language, top_score=score)

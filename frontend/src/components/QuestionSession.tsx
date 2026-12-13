@@ -24,6 +24,7 @@ const typeKey = {
 interface QuestionSessionProps {
   questions: QuestionOut[];
   onReset: () => void;
+  onFinished?: () => void;
 }
 
 export default function QuestionSession({ questions, onReset }: QuestionSessionProps) {

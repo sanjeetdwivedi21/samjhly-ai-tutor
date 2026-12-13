@@ -20,6 +20,14 @@ MAX_RETRY_AFTER_SECONDS = 30.0
 EMBED_BATCH_SIZE = 16
 MAX_INPUT_CHARS = 4000  # chunks are about 1000 characters; this only guards against accidents
 
+# The chat model thinks before it answers, and thinking counts against max_tokens.
+# Extra room keeps the visible answer from being squeezed out; if it still is, the budget is doubled.
+REASONING_HEADROOM_TOKENS = 2000
+MAX_TOKEN_BUDGET = 6000
+
+# Chat only: thinking is switched off because it made some answers take minutes. Set to True to turn it back on.
+CHAT_THINKING_ENABLED = False
+
 
 def _retry_delay(error: Exception, attempt: int) -> float:
     delay = BASE_DELAY_SECONDS * 2 ** (attempt - 1)
@@ -55,7 +63,7 @@ class NvidiaProvider(EmbeddingProvider, ChatProvider):
             client = OpenAI(
                 base_url=settings.nvidia_base_url,
                 api_key=settings.nvidia_api_key,
-                timeout=90,
+                timeout=120,
                 max_retries=0,
             )
         self._client = client
@@ -87,7 +95,11 @@ class NvidiaProvider(EmbeddingProvider, ChatProvider):
                 )
                 self._sleep(delay)
         assert last_error is not None
-        logger.error("AI call failed for good (status=%s)", getattr(last_error, "status_code", None))
+        logger.error(
+            "AI call failed for good (status=%s) detail=%s",
+            getattr(last_error, "status_code", None),
+            getattr(last_error, "body", None) or getattr(last_error, "message", None),
+        )
         raise _to_provider_error(last_error) from last_error
 
     # ---------- embeddings ----------
@@ -121,20 +133,53 @@ class NvidiaProvider(EmbeddingProvider, ChatProvider):
 
     # ---------- chat ----------
 
-    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
-        def call() -> str:
-            response = self._client.chat.completions.create(
-                model=self._chat_model,
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                temperature=0,
-                max_tokens=max_tokens,
+    def _chat_once(self, system: str, user: str, token_budget: int) -> tuple[str, str | None]:
+        """One chat call. Returns (reply text, finish_reason); the text is empty if the model said nothing."""
+
+        def call() -> tuple[str, str | None]:
+            started = time.monotonic()
+            try:
+                response = self._client.chat.completions.create(
+                    model=self._chat_model,
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    temperature=0,
+                    max_tokens=token_budget,
+                    extra_body={"chat_template_kwargs": {"enable_thinking": CHAT_THINKING_ENABLED}},
+                )
+            except Exception as error:  # noqa: BLE001 - logged, then re-raised unchanged
+                logger.warning(
+                    "AI chat call failed after %.1fs: %s", time.monotonic() - started, type(error).__name__
+                )
+                raise
+            choice = response.choices[0]
+            content = choice.message.content or ""
+            finish_reason = getattr(choice, "finish_reason", None)
+            usage = getattr(response, "usage", None)
+            logger.info(
+                "AI chat call took %.1fs budget=%s finish_reason=%s usage=%s",
+                time.monotonic() - started,
+                token_budget,
+                finish_reason,
+                usage,
             )
-            content = response.choices[0].message.content
-            if not content or not content.strip():
-                raise AIProviderError("ai_bad_response", "The AI service returned an empty reply.")
-            return content
+            if not content.strip():
+                logger.error("AI returned an empty reply: finish_reason=%s usage=%s", finish_reason, usage)
+                return "", finish_reason
+            return content, finish_reason
 
         return self._with_retry(call)
+
+    def complete(self, system: str, user: str, max_tokens: int = 1500) -> str:
+        budget = max_tokens + REASONING_HEADROOM_TOKENS
+        while True:
+            content, finish_reason = self._chat_once(system, user, budget)
+            if content:
+                return content
+            if finish_reason == "length" and budget < MAX_TOKEN_BUDGET:
+                budget = min(budget * 2, MAX_TOKEN_BUDGET)
+                logger.warning("Reply was cut off before any text. Retrying with max_tokens=%s", budget)
+                continue
+            raise AIProviderError("ai_bad_response", "The AI service returned an empty reply.")
 
 
 @lru_cache
@@ -147,4 +192,8 @@ def get_ai_provider() -> EmbeddingProvider:
 
 
 def get_chat_provider() -> ChatProvider:
+    if get_settings().chat_provider.strip().lower() == "gemini":
+        from app.services.ai.gemini_provider import get_gemini_provider
+
+        return get_gemini_provider()
     return _provider()

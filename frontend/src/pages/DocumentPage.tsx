@@ -131,6 +131,14 @@ export default function DocumentPage() {
           {doc.page_count != null ? `${doc.page_count} ${t("common.pages")} · ` : ""}
           {doc.chunk_count} {t("common.sections")}
         </p>
+        {isReady && (
+          <Link
+            to={`/documents/${doc.id}/progress`}
+            className="inline-block text-sm font-semibold text-saffron-dark hover:underline"
+          >
+            {t("progress.link")} →
+          </Link>
+        )}
       </div>
 
       {(doc.status === "processing" || doc.status === "uploading") && (

@@ -57,7 +57,7 @@ def test_complete_sends_system_and_user_messages_with_zero_temperature():
     call = completions.calls[0]
     assert call["model"] == "test-chat"
     assert call["temperature"] == 0
-    assert call["max_tokens"] == 50
+    assert call["max_tokens"] == 50 + 2000
     assert call["messages"] == [
         {"role": "system", "content": "be brief"},
         {"role": "user", "content": "say hi"},
