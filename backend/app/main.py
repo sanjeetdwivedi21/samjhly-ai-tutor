@@ -1,3 +1,4 @@
+
 import logging
 
 from fastapi import FastAPI, Request
@@ -9,14 +10,28 @@ from app.core.config import get_settings
 from app.core.errors import error_response, register_error_handlers
 from app.services.ai.base import AIProviderError
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-# These libraries log every HTTP request at INFO level, which is just noise here.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
+
 for noisy_logger in ("httpx", "httpx2", "httpcore", "openai"):
     logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
 settings = get_settings()
 
 app = FastAPI(title=settings.app_name, version="0.6.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins_list,
+
+    allow_origin_regex=r"https://samjhly-ai-tutor-[a-zA-Z0-9-]+-sanjeet-portfolio\.vercel\.app",
+
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 register_error_handlers(app)
 
@@ -29,17 +44,16 @@ AI_ERROR_STATUS = {
 
 
 @app.exception_handler(AIProviderError)
-async def handle_ai_error(_request: Request, error: AIProviderError) -> JSONResponse:
-    return error_response(AI_ERROR_STATUS.get(error.code, 502), error.code, error.message)
+async def handle_ai_error(
+    _request: Request,
+    error: AIProviderError
+) -> JSONResponse:
+    return error_response(
+        AI_ERROR_STATUS.get(error.code, 502),
+        error.code,
+        error.message
+    )
 
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.allowed_origins_list,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Session-Id"],
-)
 
 app.include_router(health.router)
 app.include_router(documents.router)
