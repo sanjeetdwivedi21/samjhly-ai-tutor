@@ -1,9 +1,12 @@
+import logging
 from functools import lru_cache
 from uuid import UUID
 
 from supabase import Client, create_client
 
 from app.core.config import get_settings
+
+logger = logging.getLogger("samjhly")
 
 
 class StorageError(Exception):
@@ -31,6 +34,7 @@ def upload_pdf(path: str, data: bytes) -> None:
     try:
         _bucket().upload(path=path, file=data, file_options={"content-type": "application/pdf"})
     except Exception as error:  # noqa: BLE001 - supabase raises several error types
+        logger.error("Storage upload failed: %s: %s", type(error).__name__, str(error)[:300])
         raise StorageError("The file could not be saved to storage.") from error
 
 
@@ -38,6 +42,7 @@ def delete_file(path: str) -> None:
     try:
         _bucket().remove([path])
     except Exception as error:  # noqa: BLE001
+        logger.error("Storage delete failed: %s: %s", type(error).__name__, str(error)[:300])
         raise StorageError("The file could not be deleted from storage.") from error
 
 
@@ -52,5 +57,6 @@ def file_exists(path: str) -> bool:
     try:
         entries = _bucket().list(folder, {"search": name, "limit": 10})
     except Exception as error:  # noqa: BLE001
+        logger.error("Storage check failed: %s: %s", type(error).__name__, str(error)[:300])
         raise StorageError("The file could not be checked in storage.") from error
     return any(_entry_name(entry) == name for entry in entries)
