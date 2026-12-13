@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import ask, documents, health, learning, topics
+from app.api.routes import ask, documents, health, learning, progress, topics
 from app.core.config import get_settings
 from app.core.errors import error_response, register_error_handlers
 from app.services.ai.base import AIProviderError
@@ -16,7 +16,7 @@ for noisy_logger in ("httpx", "httpx2", "httpcore", "openai"):
 
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name, version="0.5.0")
+app = FastAPI(title=settings.app_name, version="0.6.0")
 
 register_error_handlers(app)
 
@@ -46,3 +46,4 @@ app.include_router(documents.router)
 app.include_router(topics.router)
 app.include_router(ask.router)
 app.include_router(learning.router)
+app.include_router(progress.router)

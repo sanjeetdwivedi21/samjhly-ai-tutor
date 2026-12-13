@@ -16,7 +16,7 @@ from app.services.ai.base import ChatProvider, EmbeddingProvider
 from app.services.ai.nvidia_provider import get_chat_provider
 from app.services.ai.structured import generate_structured
 from app.services.ask import LlmQuote
-from app.services.grounding import build_source_block, find_support, jaccard, token_set
+from app.services.grounding import build_source_block, find_support, jaccard, strip_tags, token_set
 from app.services.retrieval import RetrievedChunk
 
 logger = logging.getLogger("samjhly")
@@ -27,6 +27,8 @@ TOPIC_CANDIDATES = 8
 EXISTING_LIMIT = 25
 DUPLICATE_OVERLAP = 0.7
 MAX_EVIDENCE = 4
+MAX_FOCUS = 3  # ideas the student found difficult, used for practice
+MAX_FOCUS_SOURCES = 3  # at most this many of the five source chunks are chosen for the focus ideas
 LANGUAGE_NAMES = {"en": "English", "hi": "Hindi (Devanagari script)"}
 
 DIFFICULTY_GUIDE = {
@@ -50,6 +52,7 @@ Rules:
 - "key_ideas": 2 to 5 short ideas a good answer should contain, taken from the sources.
 - "evidence": 1 or 2 exact word-for-word quotes (8 to 40 words) from the sources that a good answer relies on, each with its source id.
   Never use double quotation marks inside the question or the key ideas.
+- If the user lists ideas the student found difficult, write questions that test those ideas (still using only the sources).
 
 Reply with ONLY a JSON object, nothing else:
 {"questions": [{"question": "...", "type": "explain", "key_ideas": ["..."], "evidence": [{"source": "S1", "quote": "..."}]}]}"""
@@ -128,6 +131,19 @@ def _topic_candidates(
     return list(merged.values())[:TOPIC_CANDIDATES]
 
 
+def _focus_chunks(
+    db: Session, document, focus: list[str], embedder: EmbeddingProvider | None
+) -> list[RetrievedChunk]:
+    """The chunks that explain the ideas the student found difficult."""
+    _strong, weak = retrieval.get_thresholds()
+    found: dict[UUID, RetrievedChunk] = {}
+    for idea in focus:
+        for hit in retrieval.retrieve_for_document(db, document, idea, top_k=2, provider=embedder):
+            if hit.score >= weak:
+                found.setdefault(hit.chunk_id, hit)
+    return list(found.values())
+
+
 def generate_questions(
     db: Session,
     session_id: str,
@@ -138,6 +154,7 @@ def generate_questions(
     language: str,
     embedder: EmbeddingProvider | None = None,
     chat: ChatProvider | None = None,
+    focus: list[str] | None = None,
 ) -> list[QuestionOut]:
     document = documents.get_document(db, session_id, document_id)
     if document.status != "ready":
@@ -156,8 +173,15 @@ def generate_questions(
         if not candidates:
             raise AppError(422, "no_material", "This document has no text to ask questions about.")
 
+    focus = [" ".join(strip_tags(item).split())[:300] for item in (focus or []) if item and item.strip()][:MAX_FOCUS]
+    focus_chunks = _focus_chunks(db, document, focus, embedder) if focus else []
+    taken = focus_chunks[:MAX_FOCUS_SOURCES]
+    taken_ids = {chunk.chunk_id for chunk in taken}
+    others = [chunk for chunk in candidates if chunk.chunk_id not in taken_ids]
+
     # A different random subset each time, so repeated requests (practice) do not keep hitting the same text.
-    picked = sorted(random.sample(candidates, min(SOURCES_PER_REQUEST, len(candidates))), key=lambda c: c.chunk_index)
+    rest = random.sample(others, min(SOURCES_PER_REQUEST - len(taken), len(others)))
+    picked = sorted(taken + rest, key=lambda chunk: chunk.chunk_index)
     source_block, mapping = build_source_block(picked)
 
     existing_query = select(Question.question_text).where(Question.document_id == document.id)
@@ -171,11 +195,16 @@ def generate_questions(
         .replace("{language_name}", LANGUAGE_NAMES[language])
     )
     existing_block = "\n".join(f"- {text}" for text in existing) or "(none)"
+    focus_block = ""
+    if focus:
+        focus_block = "\n\nIdeas the student found difficult (write questions that test them):\n" + "\n".join(
+            f"- {item}" for item in focus
+        )
     drafts = generate_structured(
         chat or get_chat_provider(),
         LlmQuestions,
         system,
-        f"Sources:\n{source_block}\n\nExisting questions (do not repeat them):\n{existing_block}",
+        f"Sources:\n{source_block}\n\nExisting questions (do not repeat them):\n{existing_block}{focus_block}",
         max_tokens=1800,
     )
 
