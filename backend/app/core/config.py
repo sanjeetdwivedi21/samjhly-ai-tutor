@@ -33,10 +33,13 @@ class Settings(BaseSettings):
     supabase_service_key: str = ""
     supabase_bucket: str = "documents"
 
-    @property
-    def allowed_origins_list(self) -> list[str]:
-        return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
-
+@property
+def allowed_origins_list(self) -> list[str]:
+    return [
+        origin.strip()
+        for origin in self.allowed_origins.split(",")
+        if origin.strip()
+    ]
 
 @lru_cache
 def get_settings() -> Settings:
