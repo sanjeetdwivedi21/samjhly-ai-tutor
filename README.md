@@ -586,10 +586,3 @@ git push origin feature/your-feature
 
 ---
 
-## 📜 License
-
-License information has not yet been specified. Please check the repository for licensing updates.
-
----
-
-\<p align="center">   \<strong>SAMJHLY — Don't just read. Understand.\</strong>   \<br/>   Turning study material into meaningful learning. \</p>
